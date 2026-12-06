@@ -1,0 +1,125 @@
+@startuml
+!pragma layout smetana
+title HotelHub Section 3 - Integration overview (not the final whole-team UML)
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+hide empty members
+package hotelhub {
+  class Main <<CompositionRoot>>
+}
+package hotelhub.ui {
+  class OperationsConsole {
+    +run(): void
+  }
+  class "OperationsConsole.MenuAction" as MenuAction <<private record>>
+}
+package hotelhub.service {
+  class OperationsContext <<record>>
+  class BookingService {
+    -bookings: BookingRepository
+    -rooms: RoomRepository
+    -payments: Map<int, PaymentReceipt>
+    -refunds: Map<int, RefundReceipt>
+    +bookings(): List<Booking>
+    +getBooking(id: int): Booking
+    +paymentFor(id: int): Optional<PaymentReceipt>
+    +refundFor(id: int): Optional<RefundReceipt>
+  }
+  interface PaymentOperations <<Section2Port>> {
+    +pay(booking: Booking, operationKey: String): PaymentReceipt
+    +refund(booking: Booking, payment: PaymentReceipt, date: LocalDate, key: String): RefundReceipt
+  }
+  class PaymentReceipt <<immutable record>> {
+    -providerId: String
+    -transactionId: String
+    -amount: Money
+  }
+  class RefundReceipt <<immutable record>> {
+    -providerId: String
+    -transactionId: String
+    -amount: Money
+    +isPaid(): boolean
+  }
+  class BookingSnapshot <<immutable record>>
+}
+package hotelhub.state {
+  class BookingStates
+  interface BookingState <<State>>
+}
+package hotelhub.command {
+  class CommandHistory <<Invoker>>
+  interface Command <<Command>>
+}
+package hotelhub.notification {
+  class BookingEvents <<Subject>>
+  interface BookingObserver <<Observer>>
+  class AuditLog
+}
+package hotelhub.housekeeping {
+  class HousekeepingService
+  class HousekeepingTask <<immutable record>>
+}
+package hotelhub.repository {
+  interface BookingRepository {
+    +save(booking: Booking): void
+    +findById(id: int): Optional<Booking>
+    +findAll(): List<Booking>
+    +deleteById(id: int): void
+  }
+  interface RoomRepository
+}
+package hotelhub.domain {
+  class Booking <<existing>>
+  class Room <<existing>>
+  class Guest <<existing>>
+  class DateRange <<existing immutable>>
+  class Money <<existing immutable>>
+}
+package hotelhub.demo {
+  class SimulatedPaymentOperations <<DemoOnly>>
+  class Section3Scenarios {
+    +runAll(): List<ScenarioResult>
+    +printResults(out: PrintStream): long
+  }
+  class ScenarioResult <<immutable record>>
+  class "Section3Scenarios.Fixture" as Fixture <<private record>>
+}
+package hotelhub.exception {
+  class CommandException
+  class HousekeepingException
+  class PaymentOperationException
+}
+Main ..> OperationsContext : constructs graph
+Main ..> OperationsConsole
+OperationsConsole --> OperationsContext
+OperationsConsole *-- MenuAction
+OperationsConsole --> Section3Scenarios
+OperationsContext --> BookingService
+OperationsContext --> HousekeepingService
+OperationsContext --> CommandHistory
+OperationsContext --> AuditLog
+BookingService --> PaymentOperations
+BookingService --> BookingRepository
+BookingService --> RoomRepository
+BookingService --> BookingStates
+BookingService --> BookingEvents
+BookingService --> HousekeepingService
+BookingService *-- PaymentReceipt
+BookingService *-- RefundReceipt
+BookingService ..> BookingSnapshot
+BookingStates o-- BookingState
+BookingEvents o-- BookingObserver
+CommandHistory o-- Command
+HousekeepingService *-- HousekeepingTask
+PaymentOperations <|.. SimulatedPaymentOperations
+Section3Scenarios ..> ScenarioResult
+Section3Scenarios ..> Fixture
+Booking "0..*" --> "1" Guest
+Booking "0..*" --> "1" Room
+Booking "1" *-- "1" DateRange
+Booking "1" *-- "1" Money : frozen total
+note bottom of PaymentOperations
+  Implement with Section 2 adapters/strategies.
+  The demo only returns scripted receipts.
+end note
+@enduml

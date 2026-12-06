@@ -1,0 +1,9 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="HotelHub Demo Date" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="hotelhub.Main" />
+    <module name="hotelhub" />
+    <option name="PROGRAM_PARAMETERS" value="--date 2027-03-10" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <method v="2"><option name="Make" enabled="true" /></method>
+  </configuration>
+</component>

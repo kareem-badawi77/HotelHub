@@ -1,0 +1,14 @@
+HotelHub - Section 3 acceptance scenarios
+Payment/refund receipts are SIMULATED; Section 2 financial rules are not tested here.
+L1 PASS | expected: Rejected: overlapping dates | actual: Rejected: overlapping dates
+L2 PASS | expected: Accepted: 2 bookings | actual: Accepted: 2 bookings
+L3 PASS | expected: Rejected: room 302 under maintenance | actual: Rejected: room 302 under maintenance
+L4 PASS | expected: Rejected: PENDING check-in | actual: Rejected: PENDING check-in
+L5 PASS | expected: CHECKED_OUT / DIRTY / tasks=1 / emails=4 / SMS=4 / steps=true | actual: CHECKED_OUT / DIRTY / tasks=1 / emails=4 / SMS=4 / steps=true
+L6 PASS | expected: AVAILABLE / completed=true | actual: AVAILABLE / completed=true
+L7 PASS | expected: CONFIRMED / emails=1 / SMS=0 | actual: CONFIRMED / emails=1 / SMS=0
+L8 PASS | expected: Rejected: invalid email | actual: Rejected: invalid email
+U1 PASS | expected: CHECKED_IN / OCCUPIED / tasks=0 | actual: CHECKED_IN / OCCUPIED / tasks=0
+U2 PASS | expected: CHECKED_OUT / DIRTY / tasks=1 | actual: CHECKED_OUT / DIRTY / tasks=1
+U3 PASS | expected: Refused: refund 174.00 already paid; CANCELLED | actual: Refused: refund 174.00 already paid; CANCELLED
+Passed 11/11
