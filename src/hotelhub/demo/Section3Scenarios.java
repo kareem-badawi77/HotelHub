@@ -10,10 +10,10 @@ import hotelhub.domain.DateRange;
 import hotelhub.domain.Email;
 import hotelhub.domain.Guest;
 import hotelhub.domain.MembershipLevel;
-import hotelhub.domain.Money;
 import hotelhub.exception.CommandException;
 import hotelhub.exception.InvalidStateTransitionException;
 import hotelhub.exception.RoomNotAvailableException;
+import hotelhub.pricing.PricingService;
 import hotelhub.service.OperationsContext;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -26,7 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
-/** Real operations with a simulated financial port. Fresh fixture per case. */
+/** Integrated lifecycle and command scenarios with a fresh application per case. */
 public final class Section3Scenarios {
     private final Path roomsFile;
     public Section3Scenarios(Path roomsFile) { this.roomsFile = roomsFile; }
@@ -34,7 +34,7 @@ public final class Section3Scenarios {
     public List<ScenarioResult> runAll() {
         List<ScenarioResult> results = new ArrayList<>();
         results.add(run("L1", "Rejected: overlapping dates", () -> {
-            Fixture f = fresh("2027-03-10", "0.00");
+            Fixture f = fresh("2027-03-10");
             f.context.bookings().createBooking(booking(f, 1, 201, 10, 13, true));
             try {
                 f.context.bookings().createBooking(booking(f, 2, 201, 12, 14, true));
@@ -45,13 +45,13 @@ public final class Section3Scenarios {
             }
         }));
         results.add(run("L2", "Accepted: 2 bookings", () -> {
-            Fixture f = fresh("2027-03-10", "0.00");
+            Fixture f = fresh("2027-03-10");
             f.context.bookings().createBooking(booking(f, 1, 201, 10, 13, true));
             f.context.bookings().createBooking(booking(f, 2, 201, 13, 15, true));
             return "Accepted: " + f.context.bookings().bookings().size() + " bookings";
         }));
         results.add(run("L3", "Rejected: room 302 under maintenance", () -> {
-            Fixture f = fresh("2027-03-10", "0.00");
+            Fixture f = fresh("2027-03-10");
             try {
                 f.context.bookings().createBooking(booking(f, 1, 302, 10, 13, true));
                 return "Unexpectedly accepted";
@@ -61,7 +61,7 @@ public final class Section3Scenarios {
             }
         }));
         results.add(run("L4", "Rejected: PENDING check-in", () -> {
-            Fixture f = fresh("2027-03-10", "0.00");
+            Fixture f = fresh("2027-03-10");
             f.context.bookings().createBooking(booking(f, 1, 101, 10, 13, true));
             try {
                 f.context.bookings().checkIn(1);
@@ -86,7 +86,7 @@ public final class Section3Scenarios {
                     + " / completed=" + f.context.housekeeping().taskFor(1).orElseThrow().completed();
         }));
         results.add(run("L7", "CONFIRMED / emails=1 / SMS=0", () -> {
-            Fixture f = fresh("2027-03-10", "0.00");
+            Fixture f = fresh("2027-03-10");
             f.context.bookings().createBooking(booking(f, 1, 101, 10, 13, false));
             f.emails.clear();
             f.sms.clear();
@@ -115,7 +115,7 @@ public final class Section3Scenarios {
             return status(f);
         }));
         results.add(run("U3", "Refused: refund 174.00 already paid; CANCELLED", () -> {
-            Fixture f = fresh("2027-03-01", "174.00");
+            Fixture f = fresh("2027-03-01");
             f.context.history().execute(new CreateBookingCommand(f.context.bookings(),
                     booking(f, 1, 101, 10, 13, true)));
             f.context.bookings().pay(1);
@@ -137,7 +137,6 @@ public final class Section3Scenarios {
 
     public long printResults(PrintStream out) {
         out.println("HotelHub - Section 3 acceptance scenarios");
-        out.println("Payment/refund receipts are SIMULATED; Section 2 financial rules are not tested here.");
         List<ScenarioResult> results = runAll();
         for (ScenarioResult result : results) {
             out.println(result.id() + " " + (result.passed() ? "PASS" : "FAIL")
@@ -156,7 +155,7 @@ public final class Section3Scenarios {
     }
 
     private Fixture fullFlow() {
-        Fixture f = fresh("2027-03-10", "0.00");
+        Fixture f = fresh("2027-03-10");
         f.context.history().execute(new CreateBookingCommand(f.context.bookings(),
                 booking(f, 1, 101, 10, 13, true)));
         f.context.bookings().pay(1);
@@ -174,24 +173,26 @@ public final class Section3Scenarios {
     private Booking booking(Fixture f, int id, int room, int startDay, int endDay, boolean phone) {
         Guest guest = new Guest("Ahmad", new Email("ahmad@mail.com"),
                 phone ? "0599000000" : null, MembershipLevel.REGULAR);
-        return new Booking.Builder(id, guest, f.context.rooms().findByNumber(room).orElseThrow(),
-                new DateRange(LocalDate.of(2027, 3, startDay), LocalDate.of(2027, 3, endDay)))
-                .totalPrice(Money.of("174.00")).build();
+        var selectedRoom = f.context.rooms().findByNumber(room).orElseThrow();
+        var dates = new DateRange(LocalDate.of(2027, 3, startDay), LocalDate.of(2027, 3, endDay));
+        return new Booking.Builder(id, guest, selectedRoom, dates)
+                .totalPrice(f.pricing.calculateTotal(guest, selectedRoom, dates, false, false, false)).build();
     }
 
-    private Fixture fresh(String date, String refund) {
+    private Fixture fresh(String date) {
         List<String> emails = new ArrayList<>();
         List<String> sms = new ArrayList<>();
         Clock clock = Clock.fixed(LocalDate.parse(date).atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC);
         try {
-            OperationsContext context = Main.createSimulation(roomsFile, clock, Money.of(refund),
+            Main.Application application = Main.createProduction(roomsFile, clock,
                     (recipient, message) -> emails.add(message),
                     (recipient, message) -> sms.add(message), message -> { });
-            return new Fixture(context, emails, sms);
+            application.payments().switchProvider("PayFast");
+            return new Fixture(application.operations(), application.pricing(), emails, sms);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
     }
 
-    private record Fixture(OperationsContext context, List<String> emails, List<String> sms) { }
+    private record Fixture(OperationsContext context, PricingService pricing, List<String> emails, List<String> sms) { }
 }

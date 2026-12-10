@@ -1,5 +1,6 @@
 package hotelhub.service;
 
+import hotelhub.command.BookingCommand.Restoration;
 import hotelhub.domain.Booking;
 import hotelhub.domain.BookingStatus;
 import hotelhub.domain.DateRange;
@@ -29,6 +30,22 @@ import java.util.function.Supplier;
 
 /** Application operations. State objects authorize transitions; ports perform IO. */
 public final class BookingService {
+    /** Created only after this service authorizes an operation or validates a restoration. */
+    public static final class StatusChange {
+        private final Booking booking;
+        private final BookingStatus expected;
+        private final BookingStatus next;
+
+        private StatusChange(Booking booking, BookingStatus expected, BookingStatus next) {
+            this.booking = booking;
+            this.expected = expected;
+            this.next = next;
+        }
+
+        public Booking booking() { return booking; }
+        public BookingStatus expected() { return expected; }
+        public BookingStatus next() { return next; }
+    }
     private final BookingRepository bookings;
     private final RoomRepository rooms;
     private final BookingStates states;
@@ -173,15 +190,20 @@ public final class BookingService {
         if (stored.isPresent() && stored.get() != booking) {
             throw new CommandException("Another booking uses ID " + booking.getId());
         }
-        return new BookingSnapshot(booking, stored.isPresent(), booking.getStatus(),
+        return new CapturedBookingSnapshot(this, booking, stored.isPresent(), booking.getStatus(),
                 booking.getRoom().getStatus(), housekeeping.taskFor(booking.getId()),
                 paymentFor(booking.getId()), refundFor(booking.getId()));
     }
 
     /** Restore after validation, without calling payment/refund ports a second time. */
-    public void restore(BookingSnapshot target, BookingSnapshot expected, String operation) {
+    public void restore(Restoration restoration, String operation) {
         logged(operation, () -> {
+            BookingSnapshot target = restoration.target();
+            BookingSnapshot expected = restoration.expected();
             Booking booking = target.booking();
+            if (target.owner() != this || expected.owner() != this || expected.booking() != booking) {
+                throw new CommandException("Snapshots must belong to the same booking and service");
+            }
             int id = booking.getId();
             if (refundFor(id).filter(RefundReceipt::isPaid).isPresent()) {
                 throw new CommandException("Cannot undo a cancellation: its refund has already been paid");
@@ -190,11 +212,14 @@ public final class BookingService {
                 throw new CommandException("Cannot restore booking " + id
                         + ": booking, room, payment or cleaning task changed after this command");
             }
+            if (!target.payment().equals(expected.payment()) || target.refund().filter(RefundReceipt::isPaid).isPresent()) {
+                throw new CommandException("Cannot restore a snapshot that changes a completed financial operation");
+            }
             if (target.present() && states.get(target.status()).reservesDates()) {
                 requireBookable(booking.getRoom());
                 requireNoOverlap(booking.getRoom(), booking.getDateRange(), id);
             }
-            booking.transitionTo(expected.status(), target.status());
+            booking.transitionTo(new StatusChange(booking, expected.status(), target.status()));
             booking.getRoom().setStatus(target.roomStatus());
             housekeeping.restoreTask(id, target.task());
             payments.remove(id);
@@ -242,7 +267,7 @@ public final class BookingService {
 
     private void transition(Booking booking, BookingStatus next, String operation) {
         BookingStatus before = booking.getStatus();
-        booking.transitionTo(before, next);
+        booking.transitionTo(new StatusChange(booking, before, next));
         publish(booking, Optional.of(before), Optional.of(next), operation);
     }
 

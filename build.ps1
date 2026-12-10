@@ -9,15 +9,14 @@ try {
         $jetbrainsPath = Join-Path $env:ProgramFiles 'JetBrains'
         $mavenPath = Get-ChildItem -LiteralPath $jetbrainsPath -Directory -Filter 'IntelliJ IDEA*' -ErrorAction SilentlyContinue |
             Sort-Object Name -Descending |
-            ForEach-Object { Join-Path $_.FullName 'plugins\maven\lib\maven3\bin\mvn.cmd' } |
+            ForEach-Object {
+                Join-Path $_.FullName 'plugins\maven-plugin\lib\maven3\bin\mvn.cmd'
+                Join-Path $_.FullName 'plugins\maven\lib\maven3\bin\mvn.cmd'
+            } |
             Where-Object { Test-Path -LiteralPath $_ } |
             Select-Object -First 1
     }
     if (-not $mavenPath) { throw 'Maven was not found. Use IntelliJ Maven > Lifecycle > package.' }
-    if (-not $env:JAVA_HOME) {
-        $compilerPath = (Get-Command javac.exe -ErrorAction Stop).Source
-        $env:JAVA_HOME = Split-Path (Split-Path $compilerPath)
-    }
     $mavenArguments = @('-B', 'package')
     if ($SkipTests) { $mavenArguments += '-DskipTests' }
     & $mavenPath @mavenArguments

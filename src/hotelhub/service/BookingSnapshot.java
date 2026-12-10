@@ -6,7 +6,19 @@ import hotelhub.domain.RoomStatus;
 import hotelhub.housekeeping.HousekeepingTask;
 import java.util.Optional;
 
-/** Only this booking's data is restored, never a copy of the entire repository. */
-public record BookingSnapshot(Booking booking, boolean present, BookingStatus status,
-                              RoomStatus roomStatus, Optional<HousekeepingTask> task,
-                              Optional<PaymentReceipt> payment, Optional<RefundReceipt> refund) { }
+/** Commands can retain snapshots. Only the service package can create them. */
+public sealed interface BookingSnapshot permits CapturedBookingSnapshot {
+    BookingService owner();
+    Booking booking();
+    boolean present();
+    BookingStatus status();
+    RoomStatus roomStatus();
+    Optional<HousekeepingTask> task();
+    Optional<PaymentReceipt> payment();
+    Optional<RefundReceipt> refund();
+}
+
+record CapturedBookingSnapshot(BookingService owner, Booking booking, boolean present,
+                               BookingStatus status, RoomStatus roomStatus, Optional<HousekeepingTask> task,
+                               Optional<PaymentReceipt> payment, Optional<RefundReceipt> refund)
+        implements BookingSnapshot { }

@@ -10,17 +10,19 @@ public class InMemoryPaymentRepository implements PaymentRepository {
     private final Map<Integer, PaymentRecord> payments = new LinkedHashMap<>();
 
     @Override
-    public void save(PaymentRecord payment) {
-        payments.put(payment.getBookingId(), payment);
+    public synchronized void save(PaymentRecord payment) {
+        if (payments.putIfAbsent(payment.getBookingId(), payment) != null) {
+            throw new IllegalStateException("Payment already recorded for booking " + payment.getBookingId());
+        }
     }
 
     @Override
-    public Optional<PaymentRecord> findByBookingId(int bookingId) {
+    public synchronized Optional<PaymentRecord> findByBookingId(int bookingId) {
         return Optional.ofNullable(payments.get(bookingId));
     }
 
     @Override
-    public List<PaymentRecord> findAll() {
+    public synchronized List<PaymentRecord> findAll() {
         return List.copyOf(payments.values());
     }
 }

@@ -1,182 +1,209 @@
 package hotelhub.scenario;
 
-import com.thirdparty.GlobalPayGateway;
-import com.thirdparty.PayFastClient;
+import hotelhub.Main;
 import hotelhub.domain.Booking;
 import hotelhub.domain.DateRange;
-import hotelhub.domain.DoubleRoom;
 import hotelhub.domain.Email;
 import hotelhub.domain.Guest;
 import hotelhub.domain.MembershipLevel;
 import hotelhub.domain.Money;
 import hotelhub.domain.Room;
-import hotelhub.domain.RoomStatus;
-import hotelhub.domain.SingleRoom;
-import hotelhub.domain.SuiteRoom;
-import hotelhub.exception.PaymentDeclinedException;
-import hotelhub.payment.GlobalPayAdapter;
-import hotelhub.payment.InMemoryPaymentRepository;
-import hotelhub.payment.PayFastAdapter;
-import hotelhub.payment.PaymentGateway;
-import hotelhub.payment.PaymentRepository;
-import hotelhub.payment.PaymentService;
+import hotelhub.exception.PaymentOperationException;
 import hotelhub.pricing.PricingService;
 import hotelhub.pricing.RamadanOfferPricingStrategy;
-import hotelhub.pricing.StandardPricingStrategy;
-import hotelhub.refund.FullRefundPolicy;
-import hotelhub.refund.InMemoryRefundRepository;
-import hotelhub.refund.RefundPolicy;
-import hotelhub.refund.RefundService;
-import hotelhub.refund.StandardRefundPolicy;
 
+import java.io.IOException;
+import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.Map;
+import java.util.function.Supplier;
 
 // Acceptance scenarios of Section 2: P1-P5, Y1-Y3, R1-R5
-// Booking status changes (CONFIRMED / CANCELLED) belong to Section 3 (State pattern),
-// so here we only check the price, the payment result and the refund amount.
-public class PricingPaymentScenarios {
+public final class PricingPaymentScenarios {
 
     private static final int YEAR = 2027;
 
     private static final String PAYFAST = "PayFast";
     private static final String GLOBALPAY = "GlobalPay";
 
-    private static int nextId = 1;
-    private static int passed = 0;
-    private static int total = 0;
+    private int nextId = 1;
+    private int passed;
+    private int total;
+    private final Path roomsFile;
+    private final PrintStream out;
+    private RetryPayment retry;
 
     private static final Guest REGULAR = new Guest("Ahmad", new Email("ahmad@mail.com"), null, MembershipLevel.REGULAR);
     private static final Guest SILVER = new Guest("Sara", new Email("sara@mail.com"), "0599000000", MembershipLevel.SILVER);
     private static final Guest GOLD = new Guest("Omar", new Email("omar@mail.com"), "0599111111", MembershipLevel.GOLD);
 
     public static void main(String[] args) {
+        long failures = printResults(Path.of(System.getProperty("hotelhub.rooms", "rooms.txt")), System.out);
+        if (failures != 0) {
+            throw new IllegalStateException(failures + " pricing/payment scenarios failed");
+        }
+    }
+
+    private PricingPaymentScenarios(Path roomsFile, PrintStream out) {
+        this.roomsFile = roomsFile;
+        this.out = out;
+    }
+
+    public static long printResults(Path roomsFile, PrintStream out) {
+        return new PricingPaymentScenarios(roomsFile, out).runAll();
+    }
+
+    private long runAll() {
         runPricingScenarios();
         runPaymentScenarios();
         runRefundScenarios();
 
-        System.out.println();
-        System.out.println("Result: " + passed + " / " + total + " scenarios passed");
+        out.println("Passed " + passed + "/" + total);
+        return total - passed;
     }
 
     // ---------------- Pricing ----------------
 
-    private static void runPricingScenarios() {
-        System.out.println("=== Pricing ===");
-        PricingService pricing = new PricingService(new StandardPricingStrategy());
-
-        Booking p1 = createP1(pricing);
-        check("P1", "174.00", p1.getTotalPrice());
-
-        Booking p2 = createBooking(pricing, SILVER, doubleRoom(), date(11, 5), 2, true, false, false);
-        check("P2", "231.42", p2.getTotalPrice());
-
-        Booking p3 = createP3(pricing);
-        check("P3", "1702.56", p3.getTotalPrice());
-
-        pricing.setStrategy(new RamadanOfferPricingStrategy());
-        Booking p4 = createBooking(pricing, REGULAR, doubleRoom(), date(2, 15), 3, false, false, false);
-        check("P4", "266.22", p4.getTotalPrice());
-
-        // P5: P2 was created under Standard, policy is now Ramadan -> price must not change
-        check("P5", "231.42", p2.getTotalPrice());
+    private void runPricingScenarios() {
+        out.println("=== Pricing ===");
+        check("P1", "174.00", () -> {
+            Main.Application app = application(date(3, 1));
+            return total(createP1(app.pricing(), room(app, 101)));
+        });
+        check("P2", "231.42", () -> total(createP2(application(date(3, 1)))));
+        check("P3", "1702.56", () -> {
+            Main.Application app = application(date(3, 1));
+            return total(createP3(app.pricing(), room(app, 301)));
+        });
+        check("P4", "266.22", () -> {
+            Main.Application app = application(date(3, 1));
+            app.pricing().setStrategy(new RamadanOfferPricingStrategy());
+            return total(createBooking(app.pricing(), REGULAR, room(app, 201), date(2, 15), 3,
+                    false, false, false));
+        });
+        check("P5", "231.42", () -> {
+            Main.Application app = application(date(3, 1));
+            Booking p2 = createP2(app);
+            app.pricing().setStrategy(new RamadanOfferPricingStrategy());
+            return total(app.operations().bookings().getBooking(p2.getId()));
+        });
     }
 
     // ---------------- Payments ----------------
 
-    private static void runPaymentScenarios() {
-        System.out.println("=== Payments ===");
-        PricingService pricing = new PricingService(new StandardPricingStrategy());
-        PaymentService payments = paymentService(PAYFAST, new InMemoryPaymentRepository());
+    private void runPaymentScenarios() {
+        out.println("=== Payments ===");
+        check("Y1", "PayFast / CONFIRMED", () -> {
+            Main.Application app = application(date(3, 1));
+            var bookings = app.operations().bookings();
+            Booking p1 = createP1(app.pricing(), room(app, 101));
+            bookings.createBooking(p1);
+            return bookings.pay(p1.getId()).providerId() + " / " + p1.getStatus();
+        });
+        check("Y2", "3784.50 / declined / PENDING / unpaid", this::declineOverLimit);
+        check("Y3", "PayFast / CONFIRMED", () -> {
+            if (retry == null) {
+                return "Blocked: Y2 booking setup failed";
+            }
+            retry.app().payments().switchProvider(PAYFAST);
+            Booking booking = retry.booking();
+            return retry.app().operations().bookings().pay(booking.getId()).providerId()
+                    + " / " + booking.getStatus();
+        });
+    }
 
-        // Y1
-        Booking p1 = createP1(pricing);
-        payments.pay(p1);
-        check("Y1", "paid", payments.isPaid(p1.getId()) ? "paid" : "not paid");
+    private String declineOverLimit() {
+        Main.Application app = application(date(3, 1));
+        var bookings = app.operations().bookings();
+        var payments = app.payments();
 
-        // Y2
-        Booking y2 = createBooking(pricing, REGULAR, suite(), date(11, 1), 20, false, false, false);
-        check("Y2 total", "3784.50", y2.getTotalPrice());
+        Booking y2 = createBooking(app.pricing(), REGULAR, room(app, 301), date(11, 1), 20,
+                false, false, false);
+        bookings.createBooking(y2);
+        retry = new RetryPayment(app, y2);
 
         payments.switchProvider(GLOBALPAY);
         String y2Result;
         try {
-            payments.pay(y2);
+            bookings.pay(y2.getId());
             y2Result = "paid";
-        } catch (PaymentDeclinedException e) {
-            System.out.println("   message: " + e.getMessage());
-            y2Result = "declined";
+        } catch (PaymentOperationException e) {
+            out.println("   message: " + e.getMessage());
+            y2Result = e.getMessage().contains("GlobalPay declined") ? "declined" : e.getMessage();
         }
-        check("Y2", "declined", y2Result);
-        check("Y2 unpaid", "not paid", payments.isPaid(y2.getId()) ? "paid" : "not paid");
-
-        // Y3
-        payments.switchProvider(PAYFAST);
-        payments.pay(y2);
-        check("Y3", "paid", payments.isPaid(y2.getId()) ? "paid" : "not paid");
+        return total(y2) + " / " + y2Result + " / " + y2.getStatus()
+                + " / " + (payments.isPaid(y2.getId()) ? "paid" : "unpaid");
     }
 
     // ---------------- Refunds ----------------
 
-    private static void runRefundScenarios() {
-        System.out.println("=== Refunds ===");
-        PricingService pricing = new PricingService(new StandardPricingStrategy());
-
-        check("R1", "174.00", cancelPaidBooking(createP1(pricing), date(3, 1)));
-        check("R2", "87.00", cancelPaidBooking(createP1(pricing), date(3, 6)));
-        check("R3", "0.00", cancelPaidBooking(createP1(pricing), date(3, 9)));
-        check("R4", "1702.56", cancelPaidBooking(createP3(pricing), date(6, 30)));
-
-        // R5: unpaid booking -> nothing to refund
-        PaymentRepository paymentRepo = new InMemoryPaymentRepository();
-        RefundService refunds = refundService(date(3, 1), paymentRepo);
-        Booking pending = createBooking(pricing, REGULAR, single(), date(3, 10), 3, false, false, false);
-        check("R5", "0.00", refunds.refund(pending));
+    private void runRefundScenarios() {
+        out.println("=== Refunds ===");
+        checkRegularRefund("R1", "174.00", date(3, 1));
+        checkRegularRefund("R2", "87.00", date(3, 6));
+        checkRegularRefund("R3", "0.00", date(3, 9));
+        check("R4", "1702.56 / PayFast / CANCELLED", () -> {
+            Main.Application gold = application(date(6, 30));
+            return cancelPaidBooking(gold, createP3(gold.pricing(), room(gold, 301)));
+        });
+        check("R5", "CANCELLED / no refund", () -> {
+            Main.Application app = application(date(3, 1));
+            var bookings = app.operations().bookings();
+            Booking pending = createP1(app.pricing(), room(app, 101));
+            bookings.createBooking(pending);
+            var refund = bookings.cancel(pending.getId());
+            return pending.getStatus() + " / " + (refund.isEmpty() ? "no refund" : refund.orElseThrow().amount());
+        });
     }
 
-    // Pays the booking (with PayFast), then cancels it on cancelDate
-    private static Money cancelPaidBooking(Booking booking, LocalDate cancelDate) {
-        PaymentRepository paymentRepo = new InMemoryPaymentRepository();
-        PaymentService payments = paymentService(PAYFAST, paymentRepo);
-        RefundService refunds = refundService(cancelDate, paymentRepo);
-
-        payments.pay(booking);
-        return refunds.refund(booking);
+    private void checkRegularRefund(String id, String amount, LocalDate date) {
+        check(id, amount + " / PayFast / CANCELLED", () -> {
+            Main.Application app = application(date);
+            return cancelPaidBooking(app, createP1(app.pricing(), room(app, 101)));
+        });
     }
 
-    private static Booking createP1(PricingService pricing) {
-        return createBooking(pricing, REGULAR, single(), date(3, 10), 3, false, false, false);
+    private String cancelPaidBooking(Main.Application app, Booking booking) {
+        var bookings = app.operations().bookings();
+        bookings.createBooking(booking);
+        bookings.pay(booking.getId());
+        app.payments().switchProvider(GLOBALPAY);
+        var refund = bookings.cancel(booking.getId()).orElseThrow();
+        return refund.amount().getAmount().toPlainString() + " / " + refund.providerId() + " / " + booking.getStatus();
     }
 
-    private static Booking createP3(PricingService pricing) {
-        return createBooking(pricing, GOLD, suite(), date(7, 1), 8, false, true, true);
+    private Booking createP1(PricingService pricing, Room room) {
+        return createBooking(pricing, REGULAR, room, date(3, 10), 3, false, false, false);
     }
 
-    // ---------------- Helpers (wiring, like Main will do) ----------------
-
-    private static PaymentService paymentService(String provider, PaymentRepository repo) {
-        Map<String, PaymentGateway> gateways = Map.of(
-                PAYFAST, new PayFastAdapter(new PayFastClient(), "merchant-key", "USD"),
-                GLOBALPAY, new GlobalPayAdapter(new GlobalPayGateway(), "api-token", "USD")
-        );
-        return new PaymentService(gateways, provider, repo);
+    private Booking createP2(Main.Application app) {
+        Booking p2 = createBooking(app.pricing(), SILVER, room(app, 201), date(11, 5), 2,
+                true, false, false);
+        return app.operations().bookings().createBooking(p2);
     }
 
-    private static RefundService refundService(LocalDate today, PaymentRepository paymentRepo) {
+    private Booking createP3(PricingService pricing, Room room) {
+        return createBooking(pricing, GOLD, room, date(7, 1), 8, false, true, true);
+    }
+
+    private Main.Application application(LocalDate today) {
         Clock clock = Clock.fixed(today.atStartOfDay(ZoneId.systemDefault()).toInstant(),
                 ZoneId.systemDefault());
 
-        Map<MembershipLevel, RefundPolicy> policies = Map.of(
-                MembershipLevel.REGULAR, new StandardRefundPolicy(),
-                MembershipLevel.SILVER, new StandardRefundPolicy(),
-                MembershipLevel.GOLD, new FullRefundPolicy()
-        );
-        return new RefundService(clock, policies, paymentRepo, new InMemoryRefundRepository());
+        try {
+            Main.Application app = Main.createProduction(roomsFile, clock,
+                    (recipient, message) -> { }, (recipient, message) -> { }, message -> { });
+            app.payments().switchProvider(PAYFAST);
+            return app;
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
 
-    private static Booking createBooking(PricingService pricing, Guest guest, Room room,
+    private Booking createBooking(PricingService pricing, Guest guest, Room room,
                                          LocalDate checkIn, int nights,
                                          boolean extraBed, boolean airportPickup, boolean lateCheckout) {
         DateRange dates = new DateRange(checkIn, checkIn.plusDays(nights));
@@ -190,33 +217,34 @@ public class PricingPaymentScenarios {
                 .build();
     }
 
-    private static Room single() {
-        return new SingleRoom(101, RoomStatus.AVAILABLE);
-    }
-
-    private static Room doubleRoom() {
-        return new DoubleRoom(201, RoomStatus.AVAILABLE);
-    }
-
-    private static Room suite() {
-        return new SuiteRoom(301, RoomStatus.AVAILABLE);
+    private static Room room(Main.Application app, int number) {
+        return app.operations().rooms().findByNumber(number)
+                .orElseThrow(() -> new IllegalStateException("Acceptance room " + number + " is missing"));
     }
 
     private static LocalDate date(int month, int day) {
         return LocalDate.of(YEAR, month, day);
     }
 
-    private static void check(String name, String expected, Money actual) {
-        check(name, expected, actual.getAmount().toPlainString());
+    private static String total(Booking booking) {
+        return booking.getTotalPrice().getAmount().toPlainString();
     }
 
-    private static void check(String name, String expected, String actual) {
+    private void check(String name, String expected, Supplier<String> scenario) {
+        String actual;
+        try {
+            actual = scenario.get();
+        } catch (RuntimeException failure) {
+            actual = failure.getClass().getSimpleName() + ": " + failure.getMessage();
+        }
         total++;
         boolean ok = expected.equals(actual);
         if (ok) {
             passed++;
         }
-        System.out.printf("%-10s expected: %-10s actual: %-10s %s%n",
+        out.printf("%-10s expected: %-10s actual: %-10s %s%n",
                 name, expected, actual, ok ? "PASS" : "FAIL");
     }
+
+    private record RetryPayment(Main.Application app, Booking booking) { }
 }

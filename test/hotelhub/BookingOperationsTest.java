@@ -20,6 +20,7 @@ import hotelhub.exception.HousekeepingException;
 import hotelhub.exception.InvalidStateTransitionException;
 import hotelhub.exception.PaymentOperationException;
 import hotelhub.exception.RoomNotAvailableException;
+import hotelhub.repository.InMemoryBookingRepository;
 import hotelhub.service.OperationsContext;
 import hotelhub.service.PaymentOperations;
 import hotelhub.service.PaymentReceipt;
@@ -43,11 +44,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class BookingOperationsTest {
     private OperationsContext app;
     private TestPayments payments;
+    private InMemoryBookingRepository bookingRecords;
     private final List<String> emails = new ArrayList<>();
     private final List<String> sms = new ArrayList<>();
 
     @BeforeEach void prepare() throws IOException {
         payments = new TestPayments();
+        bookingRecords = new InMemoryBookingRepository();
         app = application("2027-03-10", payments);
     }
 
@@ -55,7 +58,7 @@ class BookingOperationsTest {
         Clock clock = Clock.fixed(LocalDate.parse(date).atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC);
         return Main.createApplication(Path.of("rooms.txt"), clock, port,
                 (recipient, message) -> emails.add(message),
-                (recipient, message) -> sms.add(message), message -> { });
+                (recipient, message) -> sms.add(message), message -> { }, bookingRecords);
     }
 
     private Booking booking(int id, int room, int start, int end) {
@@ -284,10 +287,19 @@ class BookingOperationsTest {
 
     @Test void cannotRestoreCheckedInIfDatesHaveBeenReallocated() {
         Booking booking = checkOut();
-        app.bookings().createBooking(booking(2, 101, 10, 13));
+        // Reproduce legacy data with overlapping dates that current creation now rejects.
+        bookingRecords.save(booking(2, 101, 10, 13));
         assertThrows(RoomNotAvailableException.class, () -> app.history().undo());
         assertEquals(BookingStatus.CHECKED_OUT, booking.getStatus());
         assertEquals(1, app.housekeeping().tasks().size());
+    }
+
+    @Test void earlyCheckoutAndCleaningDoNotReleaseTheOriginalBookingDates() {
+        checkOut();
+        app.housekeeping().markCleaned(1);
+        assertThrows(RoomNotAvailableException.class,
+                () -> app.bookings().createBooking(booking(2, 101, 12, 14)));
+        assertEquals(BookingStatus.PENDING, app.bookings().createBooking(booking(2, 101, 13, 14)).getStatus());
     }
 
     @Test void cancellationUndoCannotIntroduceAnOverlap() {

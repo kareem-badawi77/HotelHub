@@ -2,6 +2,7 @@ package hotelhub.domain;
 
 import hotelhub.exception.InvalidStateTransitionException;
 import hotelhub.exception.RoomNotAvailableException;
+import hotelhub.service.BookingService.StatusChange;
 import java.util.Objects;
 
 public final class Booking {
@@ -83,14 +84,13 @@ public final class Booking {
      * an operation. The expected value also protects command restoration from
      * silently overwriting a more recent transition.
      */
-    public void transitionTo(BookingStatus expected, BookingStatus next) {
-        Objects.requireNonNull(expected, "Expected status is required");
-        Objects.requireNonNull(next, "Next status is required");
-        if (status != expected) {
+    public void transitionTo(StatusChange change) {
+        Objects.requireNonNull(change, "Authorized status change is required");
+        if (change.booking() != this || status != change.expected()) {
             throw new InvalidStateTransitionException(
                     "Booking " + id + " changed since the operation was prepared");
         }
-        status = next;
+        status = change.next();
     }
 
     // Builder Pattern

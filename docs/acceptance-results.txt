@@ -1,5 +1,38 @@
+﻿=== Pricing ===
+P1         expected: 174.00     actual: 174.00     PASS
+P2         expected: 231.42     actual: 231.42     PASS
+P3         expected: 1702.56    actual: 1702.56    PASS
+P4         expected: 266.22     actual: 266.22     PASS
+P5         expected: 231.42     actual: 231.42     PASS
+=== Payments ===
+[PayFast] charged 17400 cents USD
+Y1         expected: PayFast / CONFIRMED actual: PayFast / CONFIRMED PASS
+   message: GlobalPay declined the payment: DECLINED: over limit
+Y2         expected: 3784.50 / declined / PENDING / unpaid actual: 3784.50 / declined / PENDING / unpaid PASS
+[PayFast] charged 378450 cents USD
+Y3         expected: PayFast / CONFIRMED actual: PayFast / CONFIRMED PASS
+=== Refunds ===
+[PayFast] charged 17400 cents USD
+[PayFast] refunded 17400 cents
+R1         expected: 174.00 / PayFast / CANCELLED actual: 174.00 / PayFast / CANCELLED PASS
+[PayFast] charged 17400 cents USD
+[PayFast] refunded 8700 cents
+R2         expected: 87.00 / PayFast / CANCELLED actual: 87.00 / PayFast / CANCELLED PASS
+[PayFast] charged 17400 cents USD
+R3         expected: 0.00 / PayFast / CANCELLED actual: 0.00 / PayFast / CANCELLED PASS
+[PayFast] charged 170256 cents USD
+[PayFast] refunded 170256 cents
+R4         expected: 1702.56 / PayFast / CANCELLED actual: 1702.56 / PayFast / CANCELLED PASS
+R5         expected: CANCELLED / no refund actual: CANCELLED / no refund PASS
+Passed 13/13
 HotelHub - Section 3 acceptance scenarios
-Payment/refund receipts are SIMULATED; Section 2 financial rules are not tested here.
+[PayFast] charged 17400 cents USD
+[PayFast] charged 17400 cents USD
+[PayFast] charged 17400 cents USD
+[PayFast] charged 17400 cents USD
+[PayFast] charged 17400 cents USD
+[PayFast] charged 17400 cents USD
+[PayFast] refunded 17400 cents
 L1 PASS | expected: Rejected: overlapping dates | actual: Rejected: overlapping dates
 L2 PASS | expected: Accepted: 2 bookings | actual: Accepted: 2 bookings
 L3 PASS | expected: Rejected: room 302 under maintenance | actual: Rejected: room 302 under maintenance

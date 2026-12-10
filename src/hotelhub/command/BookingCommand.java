@@ -8,6 +8,20 @@ import java.util.Objects;
 
 /** Shared command mechanics; concrete commands only supply their own action. */
 public abstract class BookingCommand implements Command {
+    /** Only a command that captured both sides of an operation can request restoration. */
+    public static final class Restoration {
+        private final BookingSnapshot target;
+        private final BookingSnapshot expected;
+
+        private Restoration(BookingSnapshot target, BookingSnapshot expected) {
+            this.target = target;
+            this.expected = expected;
+        }
+
+        public BookingSnapshot target() { return target; }
+        public BookingSnapshot expected() { return expected; }
+    }
+
     private final BookingService service;
     private BookingSnapshot before;
     private BookingSnapshot after;
@@ -37,7 +51,7 @@ public abstract class BookingCommand implements Command {
         if (!applied) {
             throw new CommandException("Command has not executed or is already undone");
         }
-        service.restore(before, after, "UNDO " + name());
+        service.restore(new Restoration(before, after), "UNDO " + name());
         applied = false;
     }
 
@@ -45,7 +59,7 @@ public abstract class BookingCommand implements Command {
         if (before == null || applied) {
             throw new CommandException("Command must be undone before redo");
         }
-        service.restore(after, before, "REDO " + name());
+        service.restore(new Restoration(after, before), "REDO " + name());
         applied = true;
     }
 }
