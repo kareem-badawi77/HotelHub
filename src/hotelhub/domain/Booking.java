@@ -1,5 +1,8 @@
 package hotelhub.domain;
 
+import hotelhub.exception.InvalidStateTransitionException;
+import hotelhub.exception.RoomNotAvailableException;
+import hotelhub.service.BookingService.StatusChange;
 import java.util.Objects;
 
 public final class Booking {
@@ -76,6 +79,20 @@ public final class Booking {
         return status;
     }
 
+    /**
+     * Integration hook used by BookingService after the State object authorizes
+     * an operation. The expected value also protects command restoration from
+     * silently overwriting a more recent transition.
+     */
+    public void transitionTo(StatusChange change) {
+        Objects.requireNonNull(change, "Authorized status change is required");
+        if (change.booking() != this || status != change.expected()) {
+            throw new InvalidStateTransitionException(
+                    "Booking " + id + " changed since the operation was prepared");
+        }
+        status = change.next();
+    }
+
     // Builder Pattern
 
     public static class Builder {
@@ -146,7 +163,7 @@ public final class Booking {
             }
 
             if (room.getStatus() == RoomStatus.MAINTENANCE) {
-                throw new IllegalArgumentException(
+                throw new RoomNotAvailableException(
                         "Room is under maintenance");
             }
 

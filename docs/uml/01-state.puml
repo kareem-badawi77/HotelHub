@@ -1,0 +1,80 @@
+@startuml
+!pragma layout smetana
+title HotelHub Section 3 - State participants
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+hide empty members
+package hotelhub.state {
+  interface BookingState <<State>> {
+    +status(): BookingStatus
+    +pay(): BookingStatus
+    +checkIn(): BookingStatus
+    +checkOut(): BookingStatus
+    +cancel(): BookingStatus
+    +markNoShow(): BookingStatus
+    +reservesDates(): boolean
+  }
+  class PendingState <<ConcreteState>>
+  class ConfirmedState <<ConcreteState>>
+  class CheckedInState <<ConcreteState>>
+  class CheckedOutState <<ConcreteState>>
+  class CancelledState <<ConcreteState>>
+  class NoShowState <<ConcreteState>>
+  class BookingStates {
+    -states: Map<BookingStatus, BookingState>
+    +BookingStates(states: Collection<BookingState>)
+    +get(status: BookingStatus): BookingState
+  }
+  BookingState <|.. PendingState
+  BookingState <|.. ConfirmedState
+  BookingState <|.. CheckedInState
+  BookingState <|.. CheckedOutState
+  BookingState <|.. CancelledState
+  BookingState <|.. NoShowState
+  BookingStates "1" o-- "6" BookingState : registered states
+}
+package hotelhub.domain {
+  class Booking {
+    -status: BookingStatus
+    -totalPrice: Money {readOnly}
+    +getStatus(): BookingStatus
+    +transitionTo(expected: BookingStatus, next: BookingStatus): void
+  }
+  enum BookingStatus {
+    PENDING
+    CONFIRMED
+    CHECKED_IN
+    CHECKED_OUT
+    CANCELLED
+    NO_SHOW
+  }
+}
+package hotelhub.service {
+  class BookingService <<Context>> {
+    -states: BookingStates
+    -clock: Clock
+    +createBooking(booking: Booking): Booking
+    +pay(bookingId: int): PaymentReceipt
+    +checkIn(bookingId: int): void
+    +checkOut(bookingId: int): void
+    +cancel(bookingId: int): Optional<RefundReceipt>
+    +markNoShow(bookingId: int): void
+  }
+}
+BookingService "1" --> "1" BookingStates
+BookingService ..> BookingState : delegates authorization
+BookingService ..> Booking : transitions after validation
+Booking --> BookingStatus
+note bottom of BookingState
+  Default operations reject.
+  Pending: pay/cancel
+  Confirmed: checkIn/cancel/noShow
+  CheckedIn: checkOut
+  Terminal states: no normal operations
+end note
+note bottom of BookingService
+  Exact check-in date uses injected Clock.
+  Clean room and date overlap checks live here.
+  A declined payment does not change state.
+end note
+@enduml

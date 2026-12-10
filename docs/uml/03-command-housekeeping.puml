@@ -1,0 +1,94 @@
+@startuml
+!pragma layout smetana
+title HotelHub Section 3 - Command, snapshots and housekeeping
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+hide empty members
+package hotelhub.command {
+  interface Command <<Command>> {
+    +name(): String
+    +execute(): void
+    +undo(): void
+    +redo(): void
+  }
+  abstract class BookingCommand {
+    -service: BookingService
+    -before: BookingSnapshot
+    -after: BookingSnapshot
+    -applied: boolean
+    #target(): Booking
+    #perform(): void
+    +execute(): void
+    +undo(): void
+    +redo(): void
+  }
+  class CreateBookingCommand <<ConcreteCommand>>
+  class CheckInCommand <<ConcreteCommand>>
+  class CheckOutCommand <<ConcreteCommand>>
+  class CancelBookingCommand <<ConcreteCommand>>
+  class CommandHistory <<Invoker>> {
+    -undo: Deque<Command>
+    -redo: Deque<Command>
+    -audit: AuditLog
+    +execute(command: Command): void
+    +undo(): void
+    +redo(): void
+    +undoCount(): int
+    +redoCount(): int
+  }
+  Command <|.. BookingCommand
+  BookingCommand <|-- CreateBookingCommand
+  BookingCommand <|-- CheckInCommand
+  BookingCommand <|-- CheckOutCommand
+  BookingCommand <|-- CancelBookingCommand
+  CommandHistory "1" o-- "0..*" Command : two history stacks
+}
+package hotelhub.service {
+  class BookingService <<Receiver>> {
+    +snapshot(booking: Booking): BookingSnapshot
+    +restore(target: BookingSnapshot, expected: BookingSnapshot, operation: String): void
+  }
+  class BookingSnapshot <<immutable record>> {
+    -booking: Booking
+    -present: boolean
+    -status: BookingStatus
+    -roomStatus: RoomStatus
+    -task: Optional<HousekeepingTask>
+    -payment: Optional<PaymentReceipt>
+    -refund: Optional<RefundReceipt>
+  }
+}
+package hotelhub.housekeeping {
+  class HousekeepingService {
+    -rooms: RoomRepository
+    -clock: Clock
+    -audit: AuditLog
+    -tasks: Map<int, HousekeepingTask>
+    +tasks(): List<HousekeepingTask>
+    +pendingTasks(): List<HousekeepingTask>
+    +taskFor(bookingId: int): Optional<HousekeepingTask>
+    +requireNoTask(bookingId: int): void
+    +schedule(bookingId: int, roomNumber: int): void
+    +markCleaned(bookingId: int): void
+    +restoreTask(bookingId: int, task: Optional<HousekeepingTask>): void
+  }
+  class HousekeepingTask <<immutable record>> {
+    -bookingId: int
+    -roomNumber: int
+    -createdAt: Instant
+    -completed: boolean
+    +complete(): HousekeepingTask
+  }
+  HousekeepingService "1" *-- "0..*" HousekeepingTask
+}
+BookingCommand "1" --> "1" BookingService
+BookingCommand "1" *-- "0..2" BookingSnapshot
+BookingService "1" --> "1" HousekeepingService
+BookingSnapshot "1" --> "0..1" HousekeepingTask
+CommandHistory ..> AuditLog
+note bottom of BookingService
+  Stale or conflicting snapshots are rejected.
+  Positive paid refund prevents undo.
+  Restore never reissues a financial operation.
+end note
+@enduml

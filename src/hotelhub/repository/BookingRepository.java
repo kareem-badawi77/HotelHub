@@ -11,4 +11,6 @@ public interface BookingRepository {
     Optional<Booking> findById(int id);
 
     List<Booking> findAll();
+
+    void deleteById(int id);
 }

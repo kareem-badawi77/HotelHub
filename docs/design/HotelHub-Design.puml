@@ -1,0 +1,850 @@
+@startuml overview
+!pragma layout smetana
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam classBackgroundColor #F3F7FC
+skinparam classBorderColor #315272
+skinparam packageBorderColor #55758C
+skinparam ArrowColor #36566C
+top to bottom direction
+package "hotelhub" {
+  class Main <<Composition root>> {
+    {static} +main(String[]): void
+    {static} +createProduction(Path, Clock, MessageSender, MessageSender, Consumer<String>): Main.Application
+  }
+  class "Main.Application" as Application <<record>> {
+    +operations(): OperationsContext
+    +reports(): MonthlyReportService
+  }
+}
+package "hotelhub.ui" {
+  class OperationsConsole {
+    +run(): void
+  }
+}
+package "hotelhub.service" {
+  class OperationsContext <<record>>
+  class BookingService
+  class MonthlyReportService
+  interface PaymentOperations
+}
+package "hotelhub.pricing" {
+  class PricingService
+}
+package "hotelhub.payment" {
+  class PaymentService
+}
+package "hotelhub.repository" {
+  interface BookingRepository
+  interface RoomRepository
+}
+package "hotelhub.notification" {
+  class BookingEvents
+}
+package "hotelhub.command" {
+  class CommandHistory 
+}
+Main ..> Application : builds
+Main ..> OperationsConsole : starts
+Application "0..*" --> "1" OperationsContext
+Application "0..*" --> "1" MonthlyReportService
+Application "0..*" --> "1" PricingService
+Application "0..*" --> "1" PaymentService
+OperationsConsole "0..*" --> "1" OperationsContext
+OperationsContext "0..*" --> "1" BookingService
+OperationsContext "0..*" --> "1" CommandHistory
+BookingService "0..*" --> "1" BookingRepository
+BookingService "0..*" --> "1" PaymentOperations
+BookingService "0..*" --> "1" BookingEvents
+MonthlyReportService "0..*" --> "1" BookingRepository
+MonthlyReportService "0..*" --> "1" RoomRepository
+@enduml
+
+@startuml domain
+!pragma layout smetana
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam classBackgroundColor #F3F7FC
+skinparam classBorderColor #315272
+skinparam packageBorderColor #55758C
+skinparam ArrowColor #36566C
+top to bottom direction
+package "hotelhub.domain" {
+  class Booking {
+    -id: int
+    -status: BookingStatus
+    -specialRequests: String
+    +getTotalPrice(): Money
+    +transitionTo(BookingService.StatusChange): void
+  }
+  class "Booking.Builder" as Builder <<Builder>> {
+    -extraBed: boolean
+    -airportPickup: boolean
+    -lateCheckout: boolean
+    +extraBed(boolean): Booking.Builder
+    +airportPickup(boolean): Booking.Builder
+    +lateCheckout(boolean): Booking.Builder
+    +specialRequests(String): Booking.Builder
+    +totalPrice(Money): Booking.Builder
+    +build(): Booking
+  }
+  class Guest {
+    -name: String
+    -phone: String
+    +hasPhone(): boolean
+  }
+  class Email <<Value object>> {
+    -value: String
+    +getValue(): String
+  }
+  class Money <<Value object>> {
+    -amount: BigDecimal
+    +add(Money): Money
+    +subtract(Money): Money
+  }
+  class DateRange <<Value object>> {
+    -checkIn: LocalDate
+    -checkOut: LocalDate
+    +getNights(): long
+    +overlaps(DateRange): boolean
+  }
+  abstract class Room {
+    -number: int
+    +getType(): String
+    +calculatePrice(int): BigDecimal
+  }
+  enum BookingStatus {
+    PENDING
+    CONFIRMED
+    CHECKED_IN
+    CHECKED_OUT
+    CANCELLED
+    NO_SHOW
+  }
+  enum RoomStatus {
+    AVAILABLE
+    OCCUPIED
+    DIRTY
+    MAINTENANCE
+  }
+  enum MembershipLevel {
+    REGULAR
+    SILVER
+    GOLD
+  } 
+}
+Builder ..> Booking : creates
+Booking "0..*" --> "1" Guest
+Booking "0..*" --> "1" Room
+Booking "0..*" --> "1" DateRange
+Booking "0..*" --> "1" Money : frozen total
+Booking "0..*" --> "1" BookingStatus
+Guest "0..*" --> "1" Email
+Guest "0..*" --> "1" MembershipLevel
+Room "0..*" --> "1" RoomStatus
+@enduml
+
+@startuml inventory
+!pragma layout smetana
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam classBackgroundColor #F3F7FC
+skinparam classBorderColor #315272
+skinparam packageBorderColor #55758C
+skinparam ArrowColor #36566C
+top to bottom direction
+package "hotelhub.factory" {
+  class RoomLoader {
+    -factories: Map
+    +loadRooms(String): List<Room>
+  }
+  abstract class RoomFactory <<Factory Method>> {
+    +createRoom(int, RoomStatus): Room
+  }
+  class SingleRoomFactory
+  class DoubleRoomFactory
+  class SuiteRoomFactory
+}
+package "hotelhub.domain" {
+  abstract class Room {
+    +getNumber(): int
+    +setStatus(RoomStatus): void
+  }
+  class SingleRoom {
+    +calculatePrice(int): BigDecimal
+  }
+  class DoubleRoom {
+    +calculatePrice(int): BigDecimal
+  }
+  class SuiteRoom {
+    +calculatePrice(int): BigDecimal
+  }
+  class Booking
+}
+package "hotelhub.repository" {
+  interface RoomRepository {
+    +save(Room): void
+    +findByNumber(int): Optional<Room>
+    +findAll(): List<Room>
+  }
+  interface BookingRepository {
+    +save(Booking): void
+    +findById(int): Optional<Booking>
+    +findAll(): List<Booking>
+    +deleteById(int): void
+  }
+  class InMemoryRoomRepository {
+    -rooms: Map
+  }
+  class InMemoryBookingRepository {
+    -bookings: Map
+  } 
+}
+RoomLoader "0..*" o-- "0..*" RoomFactory : registered
+RoomFactory <|-- SingleRoomFactory
+RoomFactory <|-- DoubleRoomFactory
+RoomFactory <|-- SuiteRoomFactory
+SingleRoomFactory ..> SingleRoom : creates
+DoubleRoomFactory ..> DoubleRoom : creates
+SuiteRoomFactory ..> SuiteRoom : creates
+Room <|-- SingleRoom
+Room <|-- DoubleRoom
+Room <|-- SuiteRoom
+RoomRepository <|.. InMemoryRoomRepository
+BookingRepository <|.. InMemoryBookingRepository
+InMemoryRoomRepository "0..*" o-- "0..*" Room
+InMemoryBookingRepository "0..*" o-- "0..*" Booking
+@enduml
+
+@startuml policies
+!pragma layout smetana
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam classBackgroundColor #F3F7FC
+skinparam classBorderColor #315272
+skinparam packageBorderColor #55758C
+skinparam ArrowColor #36566C
+top to bottom direction
+package "hotelhub.pricing" {
+  class PricingService <<Strategy context>> {
+    -strategy: PricingStrategy
+    +setStrategy(PricingStrategy): void
+    +calculateTotal(Guest, Room, DateRange, boolean, boolean, boolean): Money
+  }
+  interface PricingStrategy <<Strategy>> {
+    +applyAdjustments(BigDecimal, Guest, DateRange): BigDecimal
+    +getName(): String
+  }
+  class StandardPricingStrategy
+  class RamadanOfferPricingStrategy
+  interface PriceCalculator <<Component>> {
+    +calculate(Room, int): BigDecimal
+  }
+  class BasePriceCalculator <<Concrete component>>
+  abstract class ExtraDecorator <<Decorator>> {
+    #wrapped: PriceCalculator
+  }
+  class ExtraBedDecorator
+  class AirportPickupDecorator
+  class LateCheckoutDecorator
+}
+package "hotelhub.refund" {
+  class RefundService <<Strategy context>> {
+    -clock: Clock
+    -policies: Map
+    +calculateRefund(Booking, LocalDate): Money
+    +refund(Booking, LocalDate): Money
+  }
+  interface RefundPolicy <<Strategy>> {
+    +refundRate(long): BigDecimal
+    +getName(): String
+  }
+  class StandardRefundPolicy
+  class FullRefundPolicy 
+}
+PricingService "0..*" --> "1" PricingStrategy
+PricingStrategy <|.. StandardPricingStrategy
+PricingStrategy <|.. RamadanOfferPricingStrategy
+PricingService ..> PriceCalculator : builds and evaluates
+PriceCalculator <|.. BasePriceCalculator
+PriceCalculator <|.. ExtraDecorator
+ExtraDecorator "0..*" o-- "1" PriceCalculator : wraps
+ExtraDecorator <|-- ExtraBedDecorator
+ExtraDecorator <|-- AirportPickupDecorator
+ExtraDecorator <|-- LateCheckoutDecorator
+RefundService "0..*" --> "0..*" RefundPolicy : membership registry
+RefundPolicy <|.. StandardRefundPolicy
+RefundPolicy <|.. FullRefundPolicy
+@enduml
+
+@startuml payment
+!pragma layout smetana
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam classBackgroundColor #F3F7FC
+skinparam classBorderColor #315272
+skinparam packageBorderColor #55758C
+skinparam ArrowColor #36566C
+top to bottom direction
+package "hotelhub.payment" {
+  interface PaymentGateway <<Adapter target>> {
+    +charge(String, Money): PaymentResult
+    +refund(String, Money): PaymentResult
+    +getName(): String
+  }
+  class PayFastAdapter <<Adapter>> {
+    -client: PayFastClient
+    -toCents(Money): long
+  }
+  class GlobalPayAdapter <<Adapter>> {
+    -gateway: GlobalPayGateway
+  }
+  class PaymentService {
+    -activeGateway: PaymentGateway
+    +switchProvider(String): void
+    +pay(Booking): PaymentRecord
+    +findPayment(int): Optional<PaymentRecord>
+  }
+  class PaymentResult {
+    -success: boolean
+    -transactionId: String
+    +isSuccess(): boolean
+  }
+  class PaymentRecord {
+    -bookingId: int
+    -amount: Money
+    -transactionId: String
+    +getGateway(): PaymentGateway
+  }
+  interface PaymentRepository {
+    +save(PaymentRecord): void
+    +findByBookingId(int): Optional<PaymentRecord>
+  }
+  class InMemoryPaymentRepository {
+    -payments: Map<Integer, PaymentRecord>
+  }
+}
+package "com.thirdparty" {
+  class PayFastClient <<SDK>> {
+    +makeTxn(String, long, String): int
+    +reverseTxn(String, long): int
+  }
+  class GlobalPayGateway <<SDK>> {
+    +charge(String, BigDecimal, String, String): String
+    +refund(String, String, BigDecimal): void
+  }
+  class "GlobalPayGateway.GlobalPayException" as GlobalPayException
+}
+package "external" {
+  class Exception 
+}
+PaymentGateway <|.. PayFastAdapter
+PaymentGateway <|.. GlobalPayAdapter
+PayFastAdapter "0..*" --> "1" PayFastClient
+GlobalPayAdapter "0..*" --> "1" GlobalPayGateway
+GlobalPayGateway ..> GlobalPayException : throws
+Exception <|-- GlobalPayException
+PaymentGateway ..> PaymentResult : returns
+PaymentService "0..*" --> "1" PaymentGateway : active
+PaymentService "0..*" --> "1" PaymentRepository
+PaymentRepository <|.. InMemoryPaymentRepository
+InMemoryPaymentRepository "0..*" o-- "0..*" PaymentRecord
+PaymentRecord "0..*" --> "1" PaymentGateway : original provider
+@enduml
+
+@startuml state
+!pragma layout smetana
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam classBackgroundColor #F3F7FC
+skinparam classBorderColor #315272
+skinparam packageBorderColor #55758C
+skinparam ArrowColor #36566C
+top to bottom direction
+package "hotelhub.state" {
+  interface BookingState <<State>> {
+    +status(): BookingStatus
+    +pay(): BookingStatus
+    +checkIn(): BookingStatus
+    +checkOut(): BookingStatus
+    +cancel(): BookingStatus
+    +markNoShow(): BookingStatus
+    +reservesDates(): boolean
+  }
+  class BookingStates {
+    -states: Map
+    +get(BookingStatus): BookingState
+  }
+  class PendingState {
+    +pay(): BookingStatus
+    +cancel(): BookingStatus
+  }
+  class ConfirmedState {
+    +checkIn(): BookingStatus
+    +cancel(): BookingStatus
+    +markNoShow(): BookingStatus
+  }
+  class CheckedInState {
+    +checkOut(): BookingStatus
+  }
+  class CheckedOutState {
+    +reservesDates(): boolean
+  }
+  class CancelledState {
+    +status(): BookingStatus
+  }
+  class NoShowState {
+    +status(): BookingStatus
+  }
+}
+package "hotelhub.service" {
+  class BookingService <<Context>> {
+    -clock: Clock
+    +createBooking(Booking): Booking
+    +pay(int): PaymentReceipt
+    +checkIn(int): void
+    +checkOut(int): void
+    +cancel(int): Optional<RefundReceipt>
+    +markNoShow(int): void
+  }
+  class "BookingService.StatusChange" as StatusChange {
+    -booking: Booking
+    -expected: BookingStatus
+    -next: BookingStatus
+  }
+}
+package "hotelhub.domain" {
+  class Booking {
+    +transitionTo(BookingService.StatusChange): void
+  } 
+}
+BookingState <|.. PendingState
+BookingState <|.. ConfirmedState
+BookingState <|.. CheckedInState
+BookingState <|.. CheckedOutState
+BookingState <|.. CancelledState
+BookingState <|.. NoShowState
+BookingStates "0..*" o-- "6" BookingState : one per status
+BookingService "0..*" --> "1" BookingStates
+BookingService ..> StatusChange : issues
+StatusChange "0..*" --> "1" Booking
+Booking ..> StatusChange : validates and applies
+@enduml
+
+@startuml observers
+!pragma layout smetana
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam classBackgroundColor #F3F7FC
+skinparam classBorderColor #315272
+skinparam packageBorderColor #55758C
+skinparam ArrowColor #36566C
+top to bottom direction
+package "hotelhub.notification" {
+  class BookingEvents <<Publisher>> {
+    -observers: List<BookingObserver>
+    +publish(BookingEvent): void
+  }
+  interface BookingObserver <<Observer>> {
+    +onBookingEvent(BookingEvent): void
+  }
+  interface MessageSender {
+    +send(String, String): void
+  }
+  class EmailObserver {
+    -sender: MessageSender
+  }
+  class SmsObserver {
+    -sender: MessageSender
+  }
+  class HousekeepingObserver {
+    -notifications: Consumer<String>
+  }
+  class AuditLog {
+    -clock: Clock
+    +record(String, String): void
+    +entries(): List<AuditEntry>
+  }
+  class AuditEntry <<record>> {
+    +occurredAt(): Instant
+    +action(): String
+    +details(): String
+  }
+  class BookingEvent <<record>> {
+    +bookingId(): int
+    +guest(): Guest
+    +description(): String
+  }
+}
+package "hotelhub.domain" {
+  class Guest
+}
+package "hotelhub.housekeeping" {
+  class HousekeepingService {
+    -clock: Clock
+    -tasks: Map<Integer, HousekeepingTask>
+    +schedule(int, int): void
+    +markCleaned(int): void
+    +tasks(): List<HousekeepingTask>
+  }
+  class HousekeepingTask <<record>> {
+    +bookingId(): int
+    +roomNumber(): int
+    +completed(): boolean
+    +complete(): HousekeepingTask
+  }
+}
+package "hotelhub.repository" {
+  interface RoomRepository 
+}
+BookingEvents "0..*" o-- "0..*" BookingObserver
+BookingEvents ..> BookingEvent : publishes
+BookingEvent "0..*" --> "1" Guest
+BookingObserver <|.. EmailObserver
+BookingObserver <|.. SmsObserver
+BookingObserver <|.. HousekeepingObserver
+BookingObserver <|.. AuditLog
+EmailObserver "0..*" --> "1" MessageSender
+SmsObserver "0..*" --> "1" MessageSender
+BookingEvents "0..*" --> "1" AuditLog : failures
+AuditLog "1" *-- "0..*" AuditEntry
+HousekeepingService "1" *-- "0..*" HousekeepingTask
+HousekeepingService "0..*" --> "1" AuditLog
+HousekeepingService "0..*" --> "1" RoomRepository
+@enduml
+
+@startuml commands
+!pragma layout smetana
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam classBackgroundColor #F3F7FC
+skinparam classBorderColor #315272
+skinparam packageBorderColor #55758C
+skinparam ArrowColor #36566C
+top to bottom direction
+package "hotelhub.command" {
+  interface Command <<Command>> {
+    +execute(): void
+    +undo(): void
+    +redo(): void
+    +name(): String
+  }
+  class CommandHistory <<Invoker>> {
+    -undo: Deque<Command>
+    -redo: Deque<Command>
+    -audit: AuditLog
+    +execute(Command): void
+    +undo(): void
+    +redo(): void
+  }
+  abstract class BookingCommand <<Base command>> {
+    -applied: boolean
+    +execute(): void
+    +undo(): void
+    +redo(): void
+    #target(): Booking
+    #perform(): void
+  }
+  class CreateBookingCommand {
+    -booking: Booking
+    +name(): String
+  }
+  class CheckInCommand {
+    -bookingId: int
+    +name(): String
+  }
+  class CheckOutCommand {
+    -bookingId: int
+    +name(): String
+  }
+  class CancelBookingCommand {
+    -bookingId: int
+    +name(): String
+  }
+}
+package "hotelhub.service" {
+  class BookingService <<Receiver>>
+}
+package "hotelhub.notification" {
+  class AuditLog
+}
+Command <|.. BookingCommand
+BookingCommand <|-- CreateBookingCommand
+BookingCommand <|-- CheckInCommand
+BookingCommand <|-- CheckOutCommand
+BookingCommand <|-- CancelBookingCommand
+CommandHistory "0..*" o-- "0..*" Command : undo and redo stacks
+CommandHistory "0..*" --> "1" AuditLog
+BookingCommand "0..*" --> "1" BookingService : receiver
+@enduml
+
+@startuml commands_restore
+!pragma layout smetana
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam classBackgroundColor #F3F7FC
+skinparam classBorderColor #315272
+skinparam packageBorderColor #55758C
+skinparam ArrowColor #36566C
+top to bottom direction
+package "hotelhub.command" {
+  abstract class BookingCommand <<Base command>> {
+    -before: BookingSnapshot
+    -after: BookingSnapshot
+  }
+  class "BookingCommand.Restoration" as Restoration <<static nested>> {
+    -Restoration(BookingSnapshot, BookingSnapshot)
+    +target(): BookingSnapshot
+    +expected(): BookingSnapshot
+  }
+}
+package "hotelhub.service" {
+  interface BookingSnapshot <<sealed>> {
+    +owner(): BookingService
+    +booking(): Booking
+    +status(): BookingStatus
+    +present(): boolean
+    +roomStatus(): RoomStatus
+    +task(): Optional<HousekeepingTask>
+    +payment(): Optional<PaymentReceipt>
+    +refund(): Optional<RefundReceipt>
+  }
+  class CapturedBookingSnapshot <<package-private record>>
+  class BookingService <<Receiver>> {
+    +snapshot(Booking): BookingSnapshot
+    +restore(BookingCommand.Restoration, String): void
+  }
+}
+BookingCommand "0..*" --> "0..1" BookingSnapshot : before
+BookingCommand "0..*" --> "0..1" BookingSnapshot : after
+BookingCommand ..> Restoration : issues
+Restoration "0..*" --> "1" BookingSnapshot : target
+Restoration "0..*" --> "1" BookingSnapshot : expected
+BookingSnapshot <|.. CapturedBookingSnapshot
+BookingService ..> CapturedBookingSnapshot : captures
+BookingService ..> Restoration : validates
+CapturedBookingSnapshot "0..*" --> "1" BookingService : owner
+@enduml
+
+@startuml integration
+!pragma layout smetana
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam classBackgroundColor #F3F7FC
+skinparam classBorderColor #315272
+skinparam packageBorderColor #55758C
+skinparam ArrowColor #36566C
+top to bottom direction
+package "hotelhub.service" {
+  interface PaymentOperations {
+    +pay(Booking, String): PaymentReceipt
+    +refund(Booking, PaymentReceipt, LocalDate, String): RefundReceipt
+  }
+  class IntegratedPaymentOperations {
+    -paymentService: PaymentService
+    -refundService: RefundService
+    -payments: Map<String, PaymentReceipt>
+    -refunds: Map<String, RefundReceipt>
+  }
+  class PaymentReceipt <<record>> {
+    +providerId(): String
+    +transactionId(): String
+    +amount(): Money
+  }
+  class RefundReceipt <<record>> {
+    +providerId(): String
+    +transactionId(): String
+    +amount(): Money
+    +isPaid(): boolean
+  }
+  class MonthlyReportService {
+    +render(YearMonth): String
+  }
+}
+package "hotelhub.payment" {
+  class PaymentService
+  interface PaymentRepository
+}
+package "hotelhub.refund" {
+  class RefundService {
+    +hasPaidRefund(int): boolean
+  }
+  interface RefundRepository {
+    +save(RefundRecord): void
+    +findByBookingId(int): Optional<RefundRecord>
+    +findAll(): List<RefundRecord>
+  }
+  class InMemoryRefundRepository {
+    -refunds: Map<Integer, RefundRecord>
+  }
+  class RefundRecord {
+    -bookingId: int
+    -amount: Money
+    -date: LocalDate
+    +isPaidOut(): boolean
+  }
+}
+package "hotelhub.repository" {
+  interface BookingRepository
+  interface RoomRepository 
+}
+PaymentOperations <|.. IntegratedPaymentOperations
+PaymentOperations ..> PaymentReceipt : returns
+PaymentOperations ..> RefundReceipt : returns
+IntegratedPaymentOperations "0..*" --> "1" PaymentService
+IntegratedPaymentOperations "0..*" --> "1" RefundService
+RefundService "0..*" --> "1" PaymentRepository
+RefundService "0..*" --> "1" RefundRepository
+RefundRepository <|.. InMemoryRefundRepository
+InMemoryRefundRepository "0..*" o-- "0..*" RefundRecord
+MonthlyReportService "0..*" --> "1" BookingRepository
+MonthlyReportService "0..*" --> "1" RoomRepository
+MonthlyReportService "0..*" --> "1" RefundRepository
+@enduml
+
+@startuml console
+!pragma layout smetana
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam classBackgroundColor #F3F7FC
+skinparam classBorderColor #315272
+skinparam packageBorderColor #55758C
+skinparam ArrowColor #36566C
+top to bottom direction
+package "hotelhub.ui" {
+  class OperationsConsole {
+    -input: Scanner
+    -out: PrintStream
+    +run(): void
+    -monthlyReport(): void
+  }
+  class "OperationsConsole.MenuAction" as MenuAction <<private record>> {
+    +label(): String
+    +execute(): Runnable
+  }
+}
+package "hotelhub.service" {
+  class OperationsContext <<record>> {
+    +bookings(): BookingService
+    +history(): CommandHistory
+    +rooms(): RoomRepository
+    +housekeeping(): HousekeepingService
+    +audit(): AuditLog
+  }
+  interface PaymentOperations
+}
+package "hotelhub" {
+  class Main
+  class "Main.Application" as Application <<record>>
+}
+package "hotelhub.scenario" {
+  class PricingPaymentScenarios {
+    -roomsFile: Path
+    {static} +printResults(Path, PrintStream): long
+  }
+  class "PricingPaymentScenarios.RetryPayment" as RetryPayment <<private record>> {
+    +app(): Main.Application
+    +booking(): Booking
+  }
+}
+package "hotelhub.demo" {
+  class Section3Scenarios {
+    -roomsFile: Path
+    +runAll(): List<ScenarioResult>
+  }
+  class "Section3Scenarios.Fixture" as Fixture <<private record>> {
+    +context(): OperationsContext
+    +pricing(): PricingService
+  }
+  class ScenarioResult <<record>> {
+    +expected(): String
+    +actual(): String
+    +passed(): boolean
+  }
+  class SimulatedPaymentOperations <<isolated demo port>> {
+    -configuredRefund: Money
+  } 
+}
+OperationsConsole ..> MenuAction : creates
+OperationsConsole "0..*" --> "1" OperationsContext
+Main ..> PricingPaymentScenarios : runs
+Main ..> Section3Scenarios : runs
+PricingPaymentScenarios ..> Application : requests production fixture
+PricingPaymentScenarios "1" --> "0..1" RetryPayment
+Section3Scenarios ..> Application : requests production fixture
+Section3Scenarios ..> Fixture : creates
+Section3Scenarios ..> ScenarioResult : returns
+PaymentOperations <|.. SimulatedPaymentOperations
+@enduml
+
+@startuml exceptions
+!pragma layout smetana
+left to right direction
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam classBackgroundColor #F3F7FC
+skinparam classBorderColor #315272
+skinparam packageBorderColor #55758C
+skinparam ArrowColor #36566C
+package "java.lang" {
+  class RuntimeException
+}
+package "hotelhub.exception" {
+  class BookingNotFoundException {
+    +BookingNotFoundException(String)
+  }
+  class CommandException {
+    +CommandException(String)
+  }
+  class HousekeepingException {
+    +HousekeepingException(String)
+  }
+  class InvalidStateTransitionException {
+    +InvalidStateTransitionException(String)
+  }
+  class PaymentDeclinedException {
+    +PaymentDeclinedException(String)
+  }
+  class PaymentOperationException {
+    +PaymentOperationException(String, Throwable)
+  }
+  class RefundFailedException {
+    +RefundFailedException(String)
+  }
+  class RoomNotAvailableException {
+    +RoomNotAvailableException(String)
+  } 
+}
+RuntimeException <|-- BookingNotFoundException
+RuntimeException <|-- CommandException
+RuntimeException <|-- HousekeepingException
+RuntimeException <|-- InvalidStateTransitionException
+RuntimeException <|-- PaymentDeclinedException
+RuntimeException <|-- PaymentOperationException
+RuntimeException <|-- RefundFailedException
+RuntimeException <|-- RoomNotAvailableException
+@enduml

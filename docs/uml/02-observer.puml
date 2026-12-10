@@ -1,0 +1,81 @@
+@startuml
+!pragma layout smetana
+title HotelHub Section 3 - Observer participants
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+hide empty members
+package hotelhub.notification {
+  interface BookingObserver <<Observer>> {
+    +onBookingEvent(event: BookingEvent): void
+  }
+  class BookingEvents <<Subject>> {
+    -observers: List<BookingObserver>
+    -audit: AuditLog
+    +BookingEvents(observers: List<BookingObserver>, audit: AuditLog)
+    +publish(event: BookingEvent): void
+  }
+  class BookingEvent <<immutable record>> {
+    -bookingId: int
+    -guest: Guest
+    -roomNumber: int
+    -before: Optional<BookingStatus>
+    -after: Optional<BookingStatus>
+    -operation: String
+    -occurredAt: Instant
+    +description(): String
+  }
+  class EmailObserver <<ConcreteObserver>> {
+    -sender: MessageSender
+    +onBookingEvent(event: BookingEvent): void
+  }
+  class SmsObserver <<ConcreteObserver>> {
+    -sender: MessageSender
+    +onBookingEvent(event: BookingEvent): void
+  }
+  class HousekeepingObserver <<ConcreteObserver>> {
+    -notifications: Consumer<String>
+    +onBookingEvent(event: BookingEvent): void
+  }
+  class AuditLog <<ConcreteObserver>> {
+    -clock: Clock
+    -entries: List<AuditEntry>
+    +record(action: String, details: String): void
+    +entries(): List<AuditEntry>
+    +onBookingEvent(event: BookingEvent): void
+  }
+  class AuditEntry <<immutable record>> {
+    -occurredAt: Instant
+    -action: String
+    -details: String
+  }
+  interface MessageSender <<TransportPort>> {
+    +send(recipient: String, message: String): void
+  }
+  BookingObserver <|.. EmailObserver
+  BookingObserver <|.. SmsObserver
+  BookingObserver <|.. HousekeepingObserver
+  BookingObserver <|.. AuditLog
+  BookingEvents "1" o-- "0..*" BookingObserver : injected listeners
+  BookingEvents ..> BookingEvent
+  EmailObserver "1" --> "1" MessageSender
+  SmsObserver "1" --> "1" MessageSender
+  AuditLog "1" *-- "0..*" AuditEntry
+}
+package hotelhub.service {
+  class BookingService
+}
+BookingService "1" --> "1" BookingEvents
+BookingService ..> BookingEvent : creates immutable event
+note bottom of SmsObserver
+  Sends only when Guest.hasPhone().
+end note
+note bottom of HousekeepingObserver
+  Informs staff after checkout,
+  undo checkout and redo checkout.
+  Task mutation belongs to BookingService.
+end note
+note bottom of BookingEvents
+  Failed transport is audited.
+  Remaining observers still run.
+end note
+@enduml

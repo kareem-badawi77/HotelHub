@@ -27,4 +27,9 @@ public class InMemoryBookingRepository
     public List<Booking> findAll() {
         return List.copyOf(bookings.values());
     }
+
+    @Override
+    public void deleteById(int id) {
+        bookings.remove(id);
+    }
 }
